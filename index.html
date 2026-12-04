@@ -37,7 +37,7 @@ header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px
 .btn.danger{color:var(--shu)}
 
 /* 3カラム */
-main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) minmax(0,360px);height:calc(100% - 61px)}
+main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) minmax(0,360px);height:calc(100vh - 61px)}
 @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);height:auto}}
 section{overflow:auto}
 </style>
@@ -53,6 +53,7 @@ section{overflow:auto}
   <button class="btn" id="bTest">この1枚を試し印刷</button>
   <button class="btn pri" id="bPrint">印刷する（<span id="nPrint">0</span>枚）</button>
 </header>
+<div id="banner" hidden><span><b>Safari をお使いの方へ：</b>メニューの「ファイル」→「Dockに追加」を選ぶと、アプリとして Dock から開けるようになり、名簿も消えにくくなります。</span><button class="btn sm" id="bnX">閉じる</button></div>
 
 <main>
 <!-- 住所録 -->
@@ -104,7 +105,7 @@ section{overflow:auto}
 <section class="pv">
   <div class="pvbar"><button class="btn sm" id="prev">◀ 前</button><span id="pos"></span><button class="btn sm" id="next">次 ▶</button></div>
   <div class="wrap" id="wrap"></div>
-  <p class="hint">赤い枠は位置合わせ用のガイドで、印刷されません。印刷するときはブラウザの印刷画面で「用紙サイズ：はがき」「余白：なし」「倍率：100%」を選んでください。</p>
+  <p class="hint" id="hint">赤い枠は位置合わせ用のガイドで、印刷されません。印刷するときはブラウザの印刷画面で「用紙サイズ：はがき」「余白：なし」「倍率：100%」を選んでください。</p>
 </section>
 
 <!-- 編集 -->
@@ -182,6 +183,7 @@ h3{margin:6px 0 0;font-size:14px}
       <label><input type="checkbox" data-c="kanji">番地を漢数字にする</label>
       <label><input type="checkbox" data-c="printSender">差出人を印刷</label>
       <label><input type="checkbox" data-c="guides">ガイド枠を表示</label>
+      <label><input type="checkbox" data-c="skipGuide">印刷前の案内を省略</label>
     </div>
     <h3>印刷位置の補正</h3>
     <p class="note">プリンターによって数ミリずれることがあります。普通紙に試し印刷して、はがきと重ねて透かし、ずれた分を入力してください（右・下がプラス）。</p>
@@ -213,6 +215,27 @@ h3{margin:6px 0 0;font-size:14px}
   #printArea .card:last-child{break-after:auto;page-break-after:auto}
 }
 </style>
+<style>
+.ov{position:fixed;inset:0;background:rgba(20,15,10,.45);display:grid;place-items:center;z-index:20;padding:16px}
+.ov[hidden]{display:none}
+.dlg{background:var(--panel);color:var(--ink);border-radius:14px;max-width:460px;width:100%;padding:22px 22px 18px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.dlg h2{margin:0 0 4px;font-size:19px}
+.dlg ol{margin:12px 0;padding-left:1.3em;display:grid;gap:8px;font-size:15px}
+.dlg .row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px}
+.dlg label{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute);margin-right:auto}
+#banner{display:flex;gap:12px;align-items:center;padding:10px 16px;background:var(--shu2);border-bottom:1px solid var(--line);font-size:14px}
+#banner[hidden]{display:none}
+#banner span{margin-right:auto}
+.btn.dirty{border-color:var(--shu);color:var(--shu);font-weight:700}
+</style>
+<div class="ov" id="guide" hidden><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="gT">
+  <h2 id="gT">印刷の前に（<span id="gN">0</span>枚）</h2>
+  <p class="note">このあと開く印刷画面で、次のように設定してください。</p>
+  <ol id="gSteps"></ol>
+  <p class="note">初めての時は、普通紙に1枚試し印刷して、はがきと重ねて位置を確かめると安心です。</p>
+  <div class="row"><label><input type="checkbox" id="gSkip">次から表示しない</label>
+    <button class="btn" id="gNo">やめる</button><button class="btn pri" id="gGo">印刷画面を開く</button></div>
+</div></div>
 <div class="toast" id="toast"><span id="tMsg"></span><button id="tAct" hidden></button></div>
 <div id="printArea"></div>
 
@@ -383,8 +406,29 @@ async function doPrint(list){
   else{toast('フォントを準備しています…');
     const txt=[...new Set(pa.textContent)].join('');
     try{await Promise.race([document.fonts.load('20px '+fontCss(st.set.font),txt),new Promise(r=>setTimeout(r,10000))])}catch(e){}}
-  setTimeout(()=>window.print(),80);
+  if(st.set.skipGuide)return setTimeout(()=>window.print(),80);
+  $('#toast').classList.remove('on');$('#gN').textContent=list.length;$('#guide').hidden=false;$('#gGo').focus();
 }
+const SAF=/^((?!chrome|android|crios|fxios|edg|opr).)*safari/i.test(navigator.userAgent);
+const STANDALONE=matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
+$('#gSteps').innerHTML=SAF?
+ `<li>印刷画面の下の<b>「詳細を表示」</b>を押す（すでに詳しい画面なら不要）</li>
+  <li><b>用紙サイズ</b>：「はがき」を選ぶ（プリンタによっては「はがき（フチなし）」）</li>
+  <li><b>拡大縮小</b>：100%</li>
+  <li><b>「ヘッダとフッタをプリント」のチェックを外す</b>（入っていると日付やURLが印刷されます）</li>
+  <li>はがきをプリンタに入れて「プリント」を押す（表裏・上下の向きはプリンタの説明に合わせてください）</li>`:
+ `<li><b>「詳細設定」</b>を開く</li>
+  <li><b>用紙サイズ</b>：「はがき」を選ぶ</li>
+  <li><b>余白</b>：「なし」、<b>倍率</b>：100（またはデフォルト）</li>
+  <li><b>「ヘッダーとフッター」のチェックを外す</b></li>
+  <li>はがきをプリンタに入れて「印刷」を押す（表裏・上下の向きはプリンタの説明に合わせてください）</li>`;
+$('#gGo').onclick=()=>{if($('#gSkip').checked){st.set.skipGuide=true;save();renderEditor()}$('#guide').hidden=true;setTimeout(()=>window.print(),50)};
+$('#gNo').onclick=()=>{$('#guide').hidden=true};
+$('#guide').addEventListener('keydown',e=>{if(e.key==='Escape')$('#guide').hidden=true});
+$('#hint').textContent=SAF?'赤い枠は位置合わせ用のガイドで、印刷されません。印刷ボタンを押すと、Safari の印刷画面での設定方法が出ます。':'赤い枠は位置合わせ用のガイドで、印刷されません。印刷ボタンを押すと、印刷画面での設定方法が出ます。';
+if(SAF&&!STANDALONE&&!st.set.hideBanner)$('#banner').hidden=false;
+$('#bnX').onclick=()=>{$('#banner').hidden=true;st.set.hideBanner=true;save()};
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 
 /* ---------- 書体 ---------- */
 const MIN='"Hiragino Mincho ProN","Yu Mincho","YuMincho","BIZ UDPMincho","MS PMincho",serif';
@@ -519,7 +563,7 @@ const keepFi=()=>{try{localStorage.setItem(LSF,JSON.stringify(fi))}catch(e){}};
 const idb=(mode,fn)=>new Promise(res=>{try{const o=indexedDB.open('hagaki-atena',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');
   o.onsuccess=()=>{try{const tx=o.result.transaction('kv',mode),q=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>res(null)}catch(e){res(null)}};o.onerror=()=>res(null)}catch(e){res(null)}});
 const keepHandle=h=>idb('readwrite',s=>s.put(h,'fh'));
-function fstat(){const el=$('#fstat');
+function fstat(){const el=$('#fstat');$('#bSave').classList.toggle('dirty',(!FS&&fi.dirty)||(FS&&!!fh&&dirty));$('#bSave').textContent=((!FS&&fi.dirty)?'● ':'')+'名簿を保存';
   if(!FS){el.textContent=!fi.name?'名簿ファイル：まだ保存していません':`名簿ファイル：${fi.name}${fi.dirty?`（未保存の変更あり。${/Mac|iPhone|iPad/.test(navigator.platform)?'⌘S':'Ctrl+S'} で保存）`:'（保存済み）'}`;el.style.color=fi.dirty?'var(--shu)':'';return}
   el.style.color=dirty?'var(--shu)':'';
   if(!fh)el.textContent='名簿ファイル：まだ保存していません';
@@ -538,7 +582,8 @@ async function pickSave(){
 }
 $('#bSave').onclick=async()=>{
   if(!FS){const n=fi.name||'住所録.csv';download(n,toCSV());fi={name:n,dirty:false};keepFi();fstat();
-    return toast(`「${n}」を保存しました。保存場所を毎回選ぶには、Safari の「設定」→「一般」→「ファイルのダウンロード場所」を「毎回確認」にしてください`)}
+    if(st.set.safTip)return toast(`「${n}」を保存しました`);
+    st.set.safTip=true;save();return toast(`「${n}」を保存しました。保存場所を自分で選びたいときは、Safari の「設定」→「一般」→「ファイルのダウンロード場所」を「毎回確認」にしてください`)}
   if(fh){if(await writeFile(true))toast(`「${fh.name}」に上書き保存しました`)}else pickSave();
 };
 $('#bSaveAs').onclick=()=>FS?pickSave():$('#bSave').click();
