@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>はがき宛名帳</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#c8102e">
+<meta name="apple-mobile-web-app-title" content="宛名帳">
+<style>
+/* VOICE: 年の瀬に家族で使える、迷わない事務道具
+   IDEA: 文机の上の住所録と一枚のはがき
+   PICTURE: 中央に実寸比の縦書きはがきプレビュー
+   COLOUR/TYPE: 白・墨・朱。UIはヒラギノ/游ゴシック、はがきは明朝
+   LAYOUT: 左に住所録、中央にはがき、右に編集パネル */
+:root{color-scheme:light dark;--bg:light-dark(#f3f0ea,#16140f);--panel:light-dark(#fff,#211e18);--ink:light-dark(#1d1a16,#ece6da);--mute:light-dark(#6e675d,#a59d8e);--line:light-dark(#e3ddd2,#3a352b);--shu:#c8102e;--shu2:light-dark(#fbe8ea,#3b1b1e);--sel:light-dark(#fff4f4,#2c1f1d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Yu Gothic","Meiryo",sans-serif}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* 上部バー */
+header{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;margin-right:auto}
+.logo b{display:grid;place-items:center;width:34px;height:34px;border-radius:6px;background:var(--shu);color:#fff;font:700 18px/1 "Hiragino Mincho ProN","Yu Mincho",serif}
+.logo h1{font-size:18px;margin:0;font-weight:700}
+.btn{min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.btn:hover{border-color:var(--mute)}
+.btn:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,.item:focus-visible{outline:2px solid var(--shu);outline-offset:1px}
+.btn.pri{background:var(--shu);border-color:var(--shu);color:#fff;font-weight:700}
+.btn.sm{min-height:32px;padding:0 10px;font-size:13px}
+.btn.danger{color:var(--shu)}
+
+/* 3カラム */
+main{display:grid;grid-template-columns:minmax(0,320px) minmax(0,1fr) minmax(0,360px);height:calc(100% - 61px)}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);height:auto}}
+section{overflow:auto}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo"><b>賀</b><div><h1>はがき宛名帳</h1><div id="fstat" style="font-size:12px;color:var(--mute)"></div></div></div>
+  <button class="btn" id="bNew">＋ 新しい宛先</button>
+  <button class="btn" id="bOpen">名簿を開く</button>
+  <input type="file" id="fOpen" accept=".csv,text/csv" hidden>
+  <button class="btn" id="bSave">名簿を保存</button>
+  <button class="btn" id="bTest">この1枚を試し印刷</button>
+  <button class="btn pri" id="bPrint">印刷する（<span id="nPrint">0</span>枚）</button>
+</header>
+
+<main>
+<!-- 住所録 -->
+<style>
+.list{background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+.lt{padding:12px;display:grid;gap:8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+.lt input,.lt select{width:100%;min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg);font-size:16px}
+.lt .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mute)}
+.lt .row span{margin-right:auto}
+.items{list-style:none;margin:0;padding:0}
+.item{display:grid;grid-template-columns:28px minmax(0,1fr);gap:4px 8px;padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+.item.on{background:var(--sel);box-shadow:inset 3px 0 0 var(--shu)}
+.item input{width:20px;height:20px;margin:2px 0 0;accent-color:var(--shu)}
+.item .nm{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.item .ad{grid-column:2;font-size:12px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tag{display:inline-block;font-size:11px;font-weight:400;padding:0 6px;border-radius:4px;margin-left:4px;border:1px solid var(--line);color:var(--mute);vertical-align:1px}
+.tag.m{border-color:var(--shu);color:var(--shu)}
+.empty{padding:28px 16px;color:var(--mute);text-align:center}
+</style>
+<section class="list">
+  <div class="lt">
+    <input id="q" type="search" placeholder="名前・住所で検索">
+    <select id="grp"><option value="">すべてのグループ</option></select>
+    <div class="row"><span id="cnt"></span>
+      <button class="btn sm" id="allOn">全部印刷</button><button class="btn sm" id="allOff">全部外す</button></div>
+  </div>
+  <ul class="items" id="items"></ul>
+</section>
+
+<!-- プレビュー -->
+<style>
+.pv{display:flex;flex-direction:column;align-items:center;padding:20px 16px 28px;gap:12px}
+.pvbar{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--mute)}
+.wrap{position:relative;box-shadow:0 1px 2px rgba(0,0,0,.12),0 12px 32px rgba(60,40,20,.18);border-radius:3px;overflow:hidden}
+.wrap .card{transform-origin:0 0}
+.hint{font-size:12.5px;color:var(--mute);max-width:440px;text-align:center;margin:0}
+/* はがき本体（画面でも印刷でも同じ） */
+.card{position:relative;width:100mm;height:148mm;background:#fff;color:#111;overflow:hidden}
+.lay{position:absolute;inset:0}
+.v{writing-mode:vertical-rl;text-orientation:upright;white-space:nowrap;line-height:1}
+.tcy{text-combine-upright:all}
+.zd{position:absolute;display:flex;align-items:center;justify-content:center;font-family:"Helvetica Neue",Arial,sans-serif;line-height:1}
+.zb{position:absolute;border:.3mm solid #e8686b}
+.stamp{position:absolute;left:7mm;top:7mm;width:22mm;height:26mm;border:.3mm dashed #e8686b;color:#e8686b;font-size:3mm;display:grid;place-items:center}
+.addr,.names,.snd{position:absolute;display:flex;flex-direction:row-reverse;align-items:flex-start}
+.nc{display:flex;flex-direction:column;align-items:center}
+.nc .sp{flex:1}
+</style>
+<section class="pv">
+  <div class="pvbar"><button class="btn sm" id="prev">◀ 前</button><span id="pos"></span><button class="btn sm" id="next">次 ▶</button></div>
+  <div class="wrap" id="wrap"></div>
+  <p class="hint">赤い枠は位置合わせ用のガイドで、印刷されません。印刷するときはブラウザの印刷画面で「用紙サイズ：はがき」「余白：なし」「倍率：100%」を選んでください。</p>
+</section>
+
+<!-- 編集 -->
+<style>
+.ed{background:var(--panel);border-left:1px solid var(--line)}
+.tabs{display:flex;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel);z-index:1}
+.tabs button{flex:1;min-height:46px;border:0;background:none;border-bottom:3px solid transparent;color:var(--mute)}
+.tabs button.on{color:var(--ink);border-bottom-color:var(--shu);font-weight:700}
+.pane{padding:14px 16px 28px;display:none;gap:12px}
+.pane.on{display:grid}
+.f{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+.f input,.f select,.f textarea{min-height:40px;border:1px solid var(--line);border-radius:8px;padding:6px 10px;background:var(--bg);font-size:16px;width:100%}
+.f textarea{min-height:64px;resize:vertical}
+.g2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.g3{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:10px}
+.zipr{display:flex;gap:6px}.zipr input{flex:1}
+.chk{display:flex;gap:14px;flex-wrap:wrap;font-size:14px}
+.chk label{display:flex;align-items:center;gap:6px;min-height:36px}
+.chk input{width:18px;height:18px;accent-color:var(--shu)}
+h3{margin:6px 0 0;font-size:14px}
+.note{font-size:12.5px;color:var(--mute);margin:0}
+.fl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fl h4{grid-column:1/-1;margin:6px 0 0;font-size:12.5px;font-weight:400;color:var(--mute)}
+.fo{border:1px solid var(--line);background:var(--bg);border-radius:8px;padding:8px 10px;text-align:left;display:grid;gap:2px;min-height:66px}
+.fo:hover{border-color:var(--mute)}
+.fo.on{border-color:var(--shu);box-shadow:0 0 0 1px var(--shu);background:var(--shu2)}
+.fo .smp{font-size:22px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fo .lb{font-size:11.5px;color:var(--mute);font-family:"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif}
+.fo[disabled]{opacity:.45;cursor:not-allowed}
+.fl .none{grid-column:1/-1;font-size:12.5px;color:var(--mute);margin:0}
+</style>
+<section class="ed">
+  <div class="tabs"><button class="on" data-t="p">宛先</button><button data-t="s">差出人</button><button data-t="c">設定</button></div>
+
+  <div class="pane on" id="pane-p">
+    <div class="g2"><label class="f">姓<input data-k="sei"></label><label class="f">名<input data-k="mei"></label></div>
+    <div class="g2"><label class="f">よみ（並び順に使用）<input data-k="kana"></label>
+      <label class="f">敬称<input data-k="keisho" list="dlK"></label></div>
+    <div class="g3"><label class="f">連名1（名のみ）<input data-k="r1"></label><label class="f">敬称<input data-k="r1k" list="dlK"></label></div>
+    <div class="g3"><label class="f">連名2（名のみ）<input data-k="r2"></label><label class="f">敬称<input data-k="r2k" list="dlK"></label></div>
+    <label class="f">郵便番号<span class="zipr"><input data-k="zip" inputmode="numeric" placeholder="123-4567"><button class="btn sm" data-look="p">住所を検索</button></span></label>
+    <label class="f">住所1（都道府県・市区町村・番地）<input data-k="addr1"></label>
+    <label class="f">住所2（建物名・部屋番号）<input data-k="addr2"></label>
+    <div class="g2"><label class="f">会社名<input data-k="company"></label><label class="f">部署・役職<input data-k="dept"></label></div>
+    <label class="f">グループ<input data-k="group" list="dlG"></label>
+    <div class="chk">
+      <label><input type="checkbox" data-k="print">印刷する</label>
+      <label><input type="checkbox" data-k="mochu">喪中</label>
+      <label><input type="checkbox" data-k="sent">送付済</label>
+      <label><input type="checkbox" data-k="recv">受取済</label>
+    </div>
+    <label class="f">メモ<textarea data-k="memo"></textarea></label>
+    <div><button class="btn danger" id="bDel">この宛先を削除</button></div>
+  </div>
+
+  <div class="pane" id="pane-s">
+    <div class="g2"><label class="f">姓<input data-s="sei"></label><label class="f">名<input data-s="mei"></label></div>
+    <div class="g2"><label class="f">連名1（名のみ）<input data-s="r1"></label><label class="f">連名2（名のみ）<input data-s="r2"></label></div>
+    <label class="f">郵便番号<span class="zipr"><input data-s="zip" inputmode="numeric"><button class="btn sm" data-look="s">住所を検索</button></span></label>
+    <label class="f">住所1<input data-s="addr1"></label>
+    <label class="f">住所2（建物名など）<input data-s="addr2"></label>
+    <p class="note">差出人は表面の左下に縦書きで入ります。裏面に差出人を入れる場合は「設定」で印刷をオフにできます。</p>
+  </div>
+
+  <div class="pane" id="pane-c">
+    <h3 style="margin-top:0">書体</h3>
+    <div class="fl" id="fontList"></div>
+    <h3>その他のフォント</h3>
+    <p class="note">パソコンに入れた毛筆フォントなども、名前を入れれば使えます。Chrome・Edge では「一覧を読み込む」で、入っているフォントをすべて選べます（初回に許可を求められます）。</p>
+    <label class="f">フォント名<span class="zipr"><input id="custFont" list="dlF" placeholder="例：HG行書体"><button class="btn sm" id="bCust">使う</button></span></label>
+    <div class="zipr"><button class="btn sm" id="bScan">パソコンのフォント一覧を読み込む</button></div>
+    <select id="selF" hidden style="min-height:40px;border:1px solid var(--line);border-radius:8px;padding:0 10px;background:var(--bg);font-size:16px"></select>
+    <datalist id="dlF"></datalist>
+    <div class="chk">
+      <label><input type="checkbox" data-c="kanji">番地を漢数字にする</label>
+      <label><input type="checkbox" data-c="printSender">差出人を印刷</label>
+      <label><input type="checkbox" data-c="guides">ガイド枠を表示</label>
+    </div>
+    <h3>印刷位置の補正</h3>
+    <p class="note">プリンターによって数ミリずれることがあります。普通紙に試し印刷して、はがきと重ねて透かし、ずれた分を入力してください（右・下がプラス）。</p>
+    <div class="g2"><label class="f">左右（mm）<input type="number" step="0.5" data-c="offX"></label><label class="f">上下（mm）<input type="number" step="0.5" data-c="offY"></label></div>
+    <h3>名簿の保存</h3>
+    <p class="note">「名簿を保存」で、名簿をパソコンの好きな場所に CSV ファイルとして保存できます。Chrome・Edge では一度保存すると、その後の変更は同じファイルに自動で上書きされます。Safari では、選んだファイルへの自動上書きができないため、変更があると上に「未保存の変更あり」と赤く出ます。そのときに「名簿を保存」（または ⌘S／Ctrl+S）を押してください。保存せずに閉じようとすると確認が出ます。Safari の「設定」→「一般」→「ファイルのダウンロード場所」を「毎回確認」にしておくと、保存のたびに場所を選べて、前のファイルにそのまま上書きできます。「名簿を開く」は、今の名簿をそのファイルの中身に入れ替えます（すぐ後なら元に戻せます）。</p>
+    <div class="zipr" style="flex-wrap:wrap"><button class="btn sm" id="bSaveAs">別のファイルに保存</button><button class="btn sm" id="bExp">日付付きでコピーを書き出す</button><label class="btn sm" for="fCsv">CSV から名簿に追加</label></div>
+    <input type="file" id="fCsv" accept=".csv,text/csv" hidden>
+    <h3>データの保存について</h3>
+    <p class="note">住所録はこのパソコンのこのブラウザの中に自動保存されます。ブラウザの履歴削除で消えることがあるので、ときどき「名簿を保存」でファイルにも保存してください。CSV は Excel や Numbers で開けます。筆まめ・筆王などから書き出した CSV も、見出し行があれば読み込めます。</p>
+    <div><button class="btn danger" id="bReset">住所録をすべて消去</button></div>
+  </div>
+  <datalist id="dlK"><option>様</option><option>殿</option><option>先生</option><option>御中</option><option>くん</option><option>ちゃん</option></datalist>
+  <datalist id="dlG"></datalist>
+</section>
+</main>
+
+<style>
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#1d1a16;color:#fff;padding:10px 14px;border-radius:10px;display:none;align-items:center;gap:12px;z-index:9;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100vw - 32px)}
+.toast.on{display:flex}
+.toast button{background:none;border:1px solid #fff6;color:#fff;border-radius:6px;padding:4px 10px}
+#printArea{display:none}
+@page{size:100mm 148mm;margin:0}
+@media print{
+  html,body{background:#fff!important;height:auto}
+  body>*:not(#printArea){display:none!important}
+  #printArea{display:block!important}
+  #printArea .card{break-after:page;page-break-after:always}
+  #printArea .card:last-child{break-after:auto;page-break-after:auto}
+}
+</style>
+<div class="toast" id="toast"><span id="tMsg"></span><button id="tAct" hidden></button></div>
+<div id="printArea"></div>
+
+<script>
+{
+const LS='hagaki-atena-v1';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const blank=()=>({id:uid(),sei:'',mei:'',kana:'',keisho:'様',r1:'',r1k:'様',r2:'',r2k:'様',zip:'',addr1:'',addr2:'',company:'',dept:'',group:'',print:true,mochu:false,sent:false,recv:false,memo:''});
+const sample=()=>[ // サンプルデータ（自由に書き換え・削除してください）
+  {...blank(),sei:'山田',mei:'太郎',kana:'やまだ たろう',r1:'花子',zip:'150-0001',addr1:'東京都渋谷区神宮前1-2-3',addr2:'ハイツ神宮前201号室',group:'友人'},
+  {...blank(),sei:'佐藤',mei:'一郎',kana:'さとう いちろう',zip:'530-0001',addr1:'大阪府大阪市北区梅田3-4-5',company:'株式会社サンプル商事',dept:'営業部 部長',group:'仕事'},
+  {...blank(),sei:'鈴木',mei:'恵子',kana:'すずき けいこ',zip:'980-0811',addr1:'宮城県仙台市青葉区一番町2-1-10',group:'親戚',mochu:true,print:false}
+];
+let st;
+try{st=JSON.parse(localStorage.getItem(LS))}catch(e){}
+if(!st||!Array.isArray(st.list)) st={list:sample(),sender:{sei:'田中',mei:'健一',r1:'美咲',r2:'',zip:'100-0001',addr1:'東京都千代田区千代田1-1',addr2:''},set:{}};
+st.set={font:'mincho',kanji:true,printSender:true,guides:true,offX:0,offY:0,...st.set};
+let cur=st.list[0]?.id||null, undo=null;
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify(st))}catch(e){}if(typeof autoSave==='function')autoSave()};
+const get=id=>st.list.find(p=>p.id===id);
+
+/* ---------- 縦書き用の文字処理 ---------- */
+function norm(s){return String(s||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/[‐－−―‑–—-]/g,'ー')}
+function vt(s){s=norm(s);if(st.set.kanji)return esc(s.replace(/\d/g,d=>'〇一二三四五六七八九'[d]));return esc(s).replace(/\d+/g,m=>m.length<=2?`<span class="tcy">${m}</span>`:m)}
+function vlen(s){s=norm(s);if(st.set.kanji)return [...s].length;return [...s.replace(/\d+/g,m=>m.length<=2?'0':m)].length}
+
+/* ---------- はがきレイアウト（単位 mm、日本郵便の標準位置） ---------- */
+const RZ=[44,51,57.9,65.6,72.4,79.2,86], SZ=[5.5,9.5,13.5,18.3,22.3,26.3,30.3];
+function zipH(zip,xs,w,h,y,fs,guides){
+  let o='';const d=String(zip||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\D/g,'').slice(0,7);
+  xs.forEach((x,i)=>{const pos=`left:${x}mm;top:${y}mm;width:${w}mm;height:${h}mm`;
+    if(guides)o+=`<span class="zb" style="${pos}"></span>`;
+    if(d[i])o+=`<span class="zd" style="${pos};font-size:${fs}mm">${d[i]}</span>`});
+  return o;
+}
+function addrH(p){
+  const L=[[p.addr1,0],[p.addr2,2.5],[p.company,1],[p.dept,1.5]].filter(a=>String(a[0]||'').trim());
+  if(!L.length)return'';
+  const mx=Math.max(...L.map(a=>vlen(a[0])+a[1]));
+  const fs=Math.max(2.8,Math.min(5.6,98/mx));
+  return `<div class="addr" style="right:7mm;top:25mm;font-size:${fs.toFixed(2)}mm;gap:${(fs*.45).toFixed(2)}mm">`+
+    L.map(a=>`<div class="v" style="padding-top:${a[1]}em">${vt(a[0])}</div>`).join('')+'</div>';
+}
+function nameH(p){
+  const cols=[{s:p.sei,m:p.mei,k:p.keisho}];
+  if(String(p.r1||'').trim())cols.push({s:'',m:p.r1,k:p.r1k});
+  if(String(p.r2||'').trim())cols.push({s:'',m:p.r2,k:p.r2k});
+  const ms=vlen(p.sei),mm=Math.max(...cols.map(c=>vlen(c.m))),mk=Math.max(1,...cols.map(c=>vlen(c.k)));
+  const L=ms+(ms?1:0)+mm+1+mk;
+  const fs=Math.max(5,Math.min(13.5,98/L,36/(cols.length*1.2)));
+  return `<div class="names" style="left:54mm;transform:translateX(-50%);top:29mm;font-size:${fs.toFixed(2)}mm;gap:${(fs*.2).toFixed(2)}mm">`+
+    cols.map(c=>`<div class="nc" style="height:${L}em"><div class="v" style="height:${ms}em">${vt(c.s)}</div>${ms?'<div style="height:1em"></div>':''}<div class="v">${vt(c.m)}</div><div class="sp"></div><div class="v">${vt(c.k)}</div></div>`).join('')+'</div>';
+}
+function senderH(s){
+  const A=[[s.addr1,0],[s.addr2,2]].filter(a=>String(a[0]||'').trim());
+  const N=[s.mei,s.r1,s.r2].filter(x=>String(x||'').trim());
+  if(!A.length&&!N.length&&!s.sei)return'';
+  const amx=Math.max(1,...A.map(a=>vlen(a[0])+a[1]));
+  const afs=Math.max(2.4,Math.min(3.8,46/amx));
+  const ms=vlen(s.sei),mm=Math.max(1,...N.map(vlen)),L=ms+(ms?1:0)+mm;
+  const nfs=Math.max(3,Math.min(5.6,44/L));
+  let o=`<div class="snd" style="left:4.5mm;width:28.5mm;top:73mm;height:48mm;gap:${(afs*.5).toFixed(2)}mm">`;
+  o+=A.map(a=>`<div class="v" style="font-size:${afs.toFixed(2)}mm;padding-top:${a[1]}em">${vt(a[0])}</div>`).join('');
+  (N.length?N:['']).forEach((m,i)=>{o+=`<div class="nc" style="font-size:${nfs.toFixed(2)}mm;align-self:flex-end;${i===0?'margin-right:'+(nfs*.35).toFixed(2)+'mm':''}"><div class="v" style="height:${ms}em">${i===0?vt(s.sei):''}</div>${ms?'<div style="height:1em"></div>':''}<div class="v" style="height:${mm}em">${vt(m)}</div></div>`});
+  return o+'</div>';
+}
+function cardH(p,guides){
+  const S=st.set,s=st.sender;
+  let o=`<div class="card" style="font-family:${esc(fontCss(S.font))}"><div class="lay" style="transform:translate(${(+S.offX||0)}mm,${(+S.offY||0)}mm)">`;
+  if(guides)o+='<span class="stamp">切手・料額</span>';
+  o+=zipH(p.zip,RZ,5.7,8,12,5.4,guides)+addrH(p)+nameH(p);
+  if(S.printSender)o+=senderH(s)+zipH(s.zip,SZ,4,6.5,125.2,4.4,guides);
+  return o+'</div></div>';
+}
+
+/* ---------- 住所録 ---------- */
+const targets=()=>st.list.filter(p=>p.print&&!p.mochu);
+function sorted(){return [...st.list].sort((a,b)=>(a.kana||a.sei||'').localeCompare(b.kana||b.sei||'','ja'))}
+function visible(){
+  const q=$('#q').value.trim(),g=$('#grp').value;
+  return sorted().filter(p=>(!g||p.group===g)&&(!q||[p.sei,p.mei,p.kana,p.r1,p.r2,p.addr1,p.addr2,p.company,p.memo].join(' ').includes(q)));
+}
+function renderList(){
+  const groups=[...new Set(st.list.map(p=>p.group).filter(Boolean))];
+  const gv=$('#grp').value;
+  $('#grp').innerHTML='<option value="">すべてのグループ</option>'+groups.map(g=>`<option${g===gv?' selected':''}>${esc(g)}</option>`).join('');
+  $('#dlG').innerHTML=groups.map(g=>`<option>${esc(g)}</option>`).join('');
+  const v=visible();
+  $('#cnt').textContent=`${st.list.length}件中 ${v.length}件`;
+  $('#items').innerHTML=v.length?v.map(p=>`<li class="item${p.id===cur?' on':''}" data-id="${esc(p.id)}" tabindex="0">
+    <input type="checkbox" ${p.print&&!p.mochu?'checked':''} ${p.mochu?'disabled':''} aria-label="印刷する">
+    <div class="nm">${esc((p.sei+' '+p.mei).trim()||'（名前なし）')}${p.r1?' ・'+esc(p.r1):''}${p.mochu?'<span class="tag m">喪中</span>':''}${p.group?`<span class="tag">${esc(p.group)}</span>`:''}${p.sent?'<span class="tag">送</span>':''}${p.recv?'<span class="tag">受</span>':''}</div>
+    <div class="ad">${esc(p.addr1||'住所未入力')}</div></li>`).join(''):'<li class="empty">宛先がありません。「＋ 新しい宛先」から追加してください。</li>';
+  $('#nPrint').textContent=targets().length;
+}
+function renderEditor(){
+  const p=get(cur);
+  $$('[data-k]').forEach(el=>{el.disabled=!p;const v=p?p[el.dataset.k]:'';if(el.type==='checkbox')el.checked=!!v;else el.value=v??''});
+  $$('[data-s]').forEach(el=>el.value=st.sender[el.dataset.s]??'');
+  $$('[data-c]').forEach(el=>{const v=st.set[el.dataset.c];if(el.type==='checkbox')el.checked=!!v;else el.value=v});
+}
+function renderPreview(){
+  const p=get(cur)||blank();
+  $('#wrap').innerHTML=cardH(p,st.set.guides);
+  const t=targets(),i=t.findIndex(x=>x.id===cur);
+  $('#pos').textContent=i>=0?`印刷対象 ${i+1} / ${t.length}`:(p.mochu?'喪中のため印刷しません':'印刷対象外');
+  fit();
+}
+function fit(){
+  const W=378,H=559,box=$('.pv');
+  const z=Math.max(.45,Math.min((box.clientWidth-32)/W,(window.innerWidth>1000?(window.innerHeight-190)/H:1.4),1.5));
+  const w=$('#wrap'),c=w.firstElementChild;
+  w.style.width=W*z+'px';w.style.height=H*z+'px';if(c)c.style.transform=`scale(${z})`;
+}
+const all=()=>{renderList();renderEditor();renderPreview();renderFonts()};
+
+/* ---------- 入力 ---------- */
+document.addEventListener('input',e=>{
+  const el=e.target,val=el.type==='checkbox'?el.checked:el.value;
+  if(el.dataset.k){const p=get(cur);if(!p)return;p[el.dataset.k]=val;save();renderList();renderPreview()}
+  else if(el.dataset.s){st.sender[el.dataset.s]=val;save();renderPreview()}
+  else if(el.dataset.c){st.set[el.dataset.c]=el.type==='number'?(parseFloat(val)||0):val;save();renderPreview()}
+});
+$('#q').addEventListener('input',renderList);
+$('#grp').addEventListener('change',renderList);
+$('#items').addEventListener('click',e=>{
+  const li=e.target.closest('.item');if(!li)return;
+  if(e.target.type==='checkbox'){get(li.dataset.id).print=e.target.checked;save()}
+  cur=li.dataset.id;all();
+});
+$('#items').addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.classList.contains('item')){cur=e.target.dataset.id;all()}});
+$$('.tabs button').forEach(b=>b.onclick=()=>{$$('.tabs button').forEach(x=>x.classList.toggle('on',x===b));$$('.pane').forEach(x=>x.classList.toggle('on',x.id==='pane-'+b.dataset.t))});
+function step(d){const t=targets();if(!t.length)return;let i=t.findIndex(x=>x.id===cur);i=(i+d+t.length)%t.length;cur=t[i].id;all()}
+$('#prev').onclick=()=>step(-1);$('#next').onclick=()=>step(1);
+$('#bNew').onclick=()=>{const p=blank();st.list.push(p);cur=p.id;$('#q').value='';$('#grp').value='';save();all();$$('.tabs button')[0].click();$('[data-k=sei]').focus()};
+$('#bDel').onclick=()=>{const i=st.list.findIndex(p=>p.id===cur);if(i<0)return;const[p]=st.list.splice(i,1);undo={p,i};cur=st.list[Math.min(i,st.list.length-1)]?.id||null;save();all();
+  toast(`「${(p.sei+' '+p.mei).trim()||'宛先'}」を削除しました`,'元に戻す',()=>{st.list.splice(undo.i,0,undo.p);cur=undo.p.id;save();all()})};
+$('#allOn').onclick=()=>{visible().forEach(p=>p.print=true);save();all()};
+$('#allOff').onclick=()=>{visible().forEach(p=>p.print=false);save();all()};
+let armed=0;
+$('#bReset').onclick=e=>{if(Date.now()-armed>4000){armed=Date.now();e.target.textContent='もう一度押すと全件消去します';setTimeout(()=>e.target.textContent='住所録をすべて消去',4000);return}
+  const old=st.list;st.list=[];cur=null;save();all();e.target.textContent='住所録をすべて消去';toast('住所録を消去しました','元に戻す',()=>{st.list=old;cur=old[0]?.id;save();all()})};
+
+/* ---------- 郵便番号から住所検索（ネット接続時） ---------- */
+$$('[data-look]').forEach(b=>b.onclick=e=>{
+  e.preventDefault();
+  const isP=b.dataset.look==='p',obj=isP?get(cur):st.sender;if(!obj)return;
+  const z=String(obj.zip||'').replace(/[０-９]/g,c=>String.fromCharCode(c.charCodeAt(0)-0xFEE0)).replace(/\D/g,'');
+  if(z.length!==7)return toast('郵便番号を7桁で入力してください');
+  const cb='zc'+uid(),sc=document.createElement('script');
+  window[cb]=r=>{delete window[cb];sc.remove();
+    const a=r&&r.results&&r.results[0];if(!a)return toast('該当する住所が見つかりませんでした');
+    const s=a.address1+a.address2+a.address3;
+    const apply=()=>{obj.addr1=s;save();renderEditor();renderPreview();renderList();const f=$(`[data-${isP?'k':'s'}=addr1]`);f.focus();f.setSelectionRange(s.length,s.length)};
+    if(!String(obj.addr1||'').trim()||String(obj.addr1).startsWith(s))apply();else toast(`見つかりました：${s}`,'住所1に入れる',apply)};
+  sc.onerror=()=>{delete window[cb];sc.remove();toast('インターネットに接続できないため検索できませんでした')};
+  sc.src=`https://zipcloud.ibsnet.co.jp/api/search?zipcode=${z}&callback=${cb}`;document.body.appendChild(sc);
+});
+
+/* ---------- 印刷 ---------- */
+async function doPrint(list){
+  if(!list.length)return toast('印刷する宛先がありません。左の一覧でチェックを入れてください');
+  const pa=$('#printArea');pa.innerHTML=list.map(p=>cardH(p,false)).join('');
+  const f=fontOf(st.set.font);
+  if(f&&f.g===2&&webState[f.id]==='ng')toast(`「${f.l}」を読み込めないため、代わりの書体で印刷します`);
+  else{toast('フォントを準備しています…');
+    const txt=[...new Set(pa.textContent)].join('');
+    try{await Promise.race([document.fonts.load('20px '+fontCss(st.set.font),txt),new Promise(r=>setTimeout(r,10000))])}catch(e){}}
+  setTimeout(()=>window.print(),80);
+}
+
+/* ---------- 書体 ---------- */
+const MIN='"Hiragino Mincho ProN","Yu Mincho","YuMincho","BIZ UDPMincho","MS PMincho",serif';
+const FONTS=[
+  {id:'mincho',g:0,l:'明朝体',f:['Hiragino Mincho ProN','Yu Mincho','YuMincho','BIZ UDPMincho','MS PMincho']},
+  {id:'kyoka',g:0,l:'教科書体（楷書風）',f:['UD Digi Kyokasho NK-R','UD デジタル 教科書体 NK-R','YuKyokasho','Klee']},
+  {id:'gothic',g:0,l:'ゴシック体',f:['Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic','YuGothic','Meiryo'],fb:'sans-serif'},
+  // パソコンに入っていれば使える書体（Windows・Office／Mac）
+  {id:'hg-gyo',g:1,l:'HG行書体',f:['HG行書体','HGGyoshotai']},
+  {id:'hg-kai',g:1,l:'HG正楷書体-PRO',f:['HG正楷書体-PRO','HGSeikaishotaiPRO']},
+  {id:'hg-kyo',g:1,l:'HG教科書体',f:['HG教科書体','HGKyokashotai']},
+  {id:'hg-mine',g:1,l:'HG明朝E',f:['HG明朝E','HGMinchoE']},
+  {id:'hg-maru',g:1,l:'HG丸ゴシックM-PRO',f:['HG丸ｺﾞｼｯｸM-PRO','HGMaruGothicMPRO']},
+  {id:'biz-min',g:1,l:'BIZ UD明朝',f:['BIZ UDMincho','BIZ UD明朝']},
+  {id:'ud-kyo',g:1,l:'UD デジタル 教科書体',f:['UD Digi Kyokasho N-R','UD デジタル 教科書体 N-R']},
+  {id:'yu-kyo',g:1,l:'游教科書体',f:['YuKyokasho','游教科書体']},
+  {id:'klee',g:1,l:'クレー',f:['Klee','クレー']},
+  {id:'toppan',g:1,l:'凸版文久明朝',f:['Toppan Bunkyu Mincho','凸版文久明朝']},
+  {id:'tsukushi',g:1,l:'筑紫A丸ゴシック',f:['Tsukushi A Round Gothic','筑紫A丸ゴシック']},
+  {id:'hira-maru',g:1,l:'ヒラギノ丸ゴ',f:['Hiragino Maru Gothic ProN','ヒラギノ丸ゴ ProN']},
+  {id:'yu-min',g:1,l:'游明朝',f:['YuMincho','Yu Mincho','游明朝']},
+  // 無料の Web フォント（ネット接続時）
+  {id:'w-syuku',g:2,l:'Yuji Syuku（筆・楷書）',f:['Yuji Syuku']},
+  {id:'w-boku',g:2,l:'Yuji Boku（筆・行書風）',f:['Yuji Boku']},
+  {id:'w-mai',g:2,l:'Yuji Mai（筆・流れる線）',f:['Yuji Mai']},
+  {id:'w-kure',g:2,l:'Zen Kurenaido（筆ペン）',f:['Zen Kurenaido']},
+  {id:'w-klee',g:2,l:'Klee One（ペン字）',f:['Klee One']},
+  {id:'w-tokumin',g:2,l:'Kaisei Tokumin（太明朝）',f:['Kaisei Tokumin']},
+  {id:'w-shippori',g:2,l:'Shippori Mincho B1（明朝）',f:['Shippori Mincho B1']},
+  {id:'w-antique',g:2,l:'Zen Antique（レトロ明朝）',f:['Zen Antique']},
+  {id:'w-hina',g:2,l:'Hina Mincho（やさしい明朝）',f:['Hina Mincho']},
+  {id:'w-kiwi',g:2,l:'Kiwi Maru（丸文字）',f:['Kiwi Maru']}
+];
+const cleanName=s=>String(s||'').replace(/["'<>;\\{}]/g,'').trim();
+function fontOf(id){if(String(id).startsWith('custom:')){const n=cleanName(id.slice(7));return{id,g:3,l:n,f:[n]}}return FONTS.find(f=>f.id===id)||FONTS[0]}
+function fontCss(id){const f=fontOf(id);return f.f.map(n=>`"${cleanName(n)}"`).join(',')+','+(f.fb||MIN)}
+const cv=document.createElement('canvas').getContext('2d'),T='謹賀新年あアAg1';
+function met(font){cv.font=font;const r=cv.measureText(T);return[r.width,r.actualBoundingBoxAscent,r.actualBoundingBoxDescent,r.actualBoundingBoxLeft,r.actualBoundingBoxRight].map(x=>(x||0).toFixed(2)).join()}
+function hasFont(n){n=cleanName(n);return!!n&&['monospace','sans-serif','serif'].some(b=>met(`40px "${n}",${b}`)!==met(`40px ${b}`))}
+const avail={};FONTS.filter(f=>f.g===1).forEach(f=>avail[f.id]=f.f.some(hasFont));
+const webState={};
+function loadWeb(f){
+  if(webState[f.id])return;webState[f.id]='loading';
+  const l=document.createElement('link');l.rel='stylesheet';
+  l.href='https://fonts.googleapis.com/css2?family='+f.f[0].replace(/ /g,'+')+'&display=swap';
+  l.onload=()=>{webState[f.id]='ok';renderFonts()};
+  l.onerror=()=>{webState[f.id]='ng';renderFonts();if(st.set.font===f.id)toast(`「${f.l}」はインターネットに接続できないため使えません`)};
+  document.head.appendChild(l);
+}
+FONTS.filter(f=>f.g===2).forEach(loadWeb);
+function renderFonts(){
+  const p=get(cur),smp=p&&(p.sei||p.mei)?`${p.sei}${p.mei} ${p.keisho||''}`:'謹賀新年';
+  const card=f=>{const ng=f.g===2&&webState[f.id]==='ng',ld=f.g===2&&webState[f.id]==='loading';
+    return `<button class="fo${st.set.font===f.id?' on':''}" data-f="${esc(f.id)}"${ng?' disabled':''}><span class="smp" style="font-family:${esc(fontCss(f.id))}">${esc(smp)}</span><span class="lb">${esc(f.l)}${ng?'（オフラインのため使えません）':ld?'（読み込み中）':''}</span></button>`};
+  const pc=FONTS.filter(f=>f.g===1&&avail[f.id]);
+  let h='<h4>標準（どのパソコンでも使えます）</h4>'+FONTS.filter(f=>f.g===0).map(card).join('');
+  h+='<h4>このパソコンに入っている書体</h4>'+(pc.length?pc.map(card).join(''):'<p class="none">HG行書体などの追加書体は見つかりませんでした（Office が入った Windows で使えることが多い書体です）。</p>');
+  h+='<h4>無料の毛筆・手書き風フォント（インターネット接続時に使えます）</h4>'+FONTS.filter(f=>f.g===2).map(card).join('');
+  if(String(st.set.font).startsWith('custom:'))h+='<h4>指定したフォント</h4>'+card(fontOf(st.set.font));
+  $('#fontList').innerHTML=h;
+}
+$('#fontList').addEventListener('click',e=>{const b=e.target.closest('.fo');if(!b||b.disabled)return;st.set.font=b.dataset.f;save();renderFonts();renderPreview()});
+function useCustom(n){n=cleanName(n);if(!n)return;
+  if(!hasFont(n))toast(`「${n}」がこのパソコンで見つかりませんでした。名前が正しいか確認してください`);
+  st.set.font='custom:'+n;save();renderFonts();renderPreview()}
+$('#bCust').onclick=()=>useCustom($('#custFont').value);
+$('#custFont').addEventListener('keydown',e=>{if(e.key==='Enter')useCustom(e.target.value)});
+$('#bScan').onclick=async()=>{
+  if(!window.queryLocalFonts)return toast('このブラウザでは一覧を読み込めません。フォント名を直接入力してください');
+  try{const fs=await window.queryLocalFonts();const fams=[...new Set(fs.map(f=>f.family))].sort((a,b)=>a.localeCompare(b,'ja'));
+    if(!fams.length)return toast('フォントの一覧を取得できませんでした');
+    $('#dlF').innerHTML=fams.map(n=>`<option>${esc(n)}</option>`).join('');
+    const s=$('#selF');s.hidden=false;s.innerHTML=`<option value="">一覧から選ぶ（${fams.length}種類）</option>`+fams.map(n=>`<option>${esc(n)}</option>`).join('');
+    toast(`${fams.length}種類のフォントが見つかりました`);
+  }catch(e){toast('フォント一覧の読み込みが許可されませんでした。フォント名を直接入力してください')}
+};
+$('#selF').onchange=e=>{if(e.target.value){$('#custFont').value=e.target.value;useCustom(e.target.value)}};
+$('#bPrint').onclick=()=>doPrint(sorted().filter(p=>p.print&&!p.mochu));
+$('#bTest').onclick=()=>{const p=get(cur);if(p)doPrint([p])};
+window.addEventListener('afterprint',()=>{$('#printArea').innerHTML='';const n=sorted().filter(p=>p.print&&!p.mochu);});
+
+/* ---------- CSV ---------- */
+const COLS=[['sei','姓'],['mei','名'],['kana','よみ'],['keisho','敬称'],['r1','連名1'],['r1k','連名1敬称'],['r2','連名2'],['r2k','連名2敬称'],['zip','郵便番号'],['addr1','住所1'],['addr2','住所2'],['company','会社'],['dept','部署'],['group','グループ'],['print','印刷'],['mochu','喪中'],['sent','送付'],['recv','受取'],['memo','メモ']];
+const BOOL=['print','mochu','sent','recv'];
+const ALIAS={sei:['姓','苗字','氏'],mei:['名'],kana:['よみ','読み','ふりがな','フリガナ','かな','カナ'],keisho:['敬称'],r1:['連名1','連名'],r1k:['連名1敬称','連名敬称'],r2:['連名2'],r2k:['連名2敬称'],zip:['郵便番号','〒','郵便'],addr1:['住所1','住所'],addr2:['住所2','建物','番地2','住所3'],company:['会社','勤務先','会社名'],dept:['部署','役職'],group:['グループ','分類','区分'],print:['印刷'],mochu:['喪中'],sent:['送付','送'],recv:['受取','受'],memo:['メモ','備考']};
+function parseCSV(t){const rows=[];let r=[],f='',q=false;for(let i=0;i<t.length;i++){const c=t[i];
+  if(q){if(c==='"'){if(t[i+1]==='"'){f+='"';i++}else q=false}else f+=c}
+  else if(c==='"')q=true;else if(c===','){r.push(f);f=''}else if(c==='\n'||c==='\r'){if(c==='\r'&&t[i+1]==='\n')i++;r.push(f);rows.push(r);r=[];f=''}else f+=c}
+  if(f||r.length){r.push(f);rows.push(r)}return rows.filter(r=>r.some(x=>x.trim()))}
+function toCSV(){
+  const cell=(k,v)=>{v=typeof v==='boolean'?(v?'1':(k==='print'?'0':'')):String(v??'');return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+  return '﻿'+[COLS.map(c=>c[1]).join(','),...sorted().map(p=>COLS.map(c=>cell(c[0],p[c[0]])).join(','))].join('\r\n');
+}
+async function fileText(f){const buf=await f.arrayBuffer();try{return new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(_){return new TextDecoder('shift_jis').decode(buf)}}
+function fromCSV(t){
+  const rows=parseCSV(t.replace(/^﻿/,''));if(rows.length<2)return '読み込めるデータがありませんでした';
+  const head=rows[0].map(h=>h.trim());const map={};
+  for(const[k,al]of Object.entries(ALIAS)){
+    let i=head.findIndex(h=>al.includes(h));
+    if(i<0)i=head.findIndex(h=>al.some(a=>a.length>1&&h.startsWith(a)&&!Object.values(map).includes(head.indexOf(h))));
+    if(i>=0&&!Object.values(map).includes(i))map[k]=i}
+  const fullName=head.findIndex(h=>['氏名','名前','宛名'].includes(h));
+  if(map.sei==null&&map.mei==null&&fullName<0)return '見出し行に「姓」「名」または「氏名」が見つかりませんでした';
+  const out=[];
+  rows.slice(1).forEach(r=>{const p=blank();
+    for(const[k,i]of Object.entries(map)){const v=(r[i]||'').trim();p[k]=BOOL.includes(k)?(k==='print'?(v===''||!/^(0|false|いいえ|×|しない)$/.test(v)):/^(1|true|はい|○|〇|済|あり)$/.test(v)):v}
+    if(fullName>=0&&!p.sei&&!p.mei){const s=(r[fullName]||'').trim().split(/[\s　]+/);p.sei=s[0]||'';p.mei=s.slice(1).join('')}
+    if(!p.keisho)p.keisho='様';if(!p.r1k)p.r1k='様';if(!p.r2k)p.r2k='様';
+    if(p.sei||p.mei||p.addr1)out.push(p)});
+  return out;
+}
+function download(name,text){
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/csv'}));a.download=name;document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},1000);
+}
+/* CSV から追加（今の名簿に足す） */
+$('#fCsv').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';if(!f)return;
+  const r=fromCSV(await fileText(f));if(typeof r==='string')return toast(r);
+  st.list.push(...r);save();cur=r[0]?.id||cur;all();toast(`${r.length}件を名簿に追加しました`);
+};
+/* 書き出し（コピーを保存） */
+$('#bExp').onclick=()=>{const d=new Date(),n=`住所録_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}.csv`;download(n,toCSV());toast(`${n} を「ダウンロード」フォルダに保存しました`)};
+
+/* ---------- 名簿ファイル（開く・保存・自動上書き） ---------- */
+const FS=!!(window.showSaveFilePicker&&window.showOpenFilePicker);
+const PT=[{description:'名簿（CSV）',accept:{'text/csv':['.csv']}}];
+let fh=null,dirty=false,wt;
+const LSF='hagaki-atena-file';let fi={name:'',dirty:false};
+try{fi={...fi,...JSON.parse(localStorage.getItem(LSF))}}catch(e){}
+const keepFi=()=>{try{localStorage.setItem(LSF,JSON.stringify(fi))}catch(e){}};
+const idb=(mode,fn)=>new Promise(res=>{try{const o=indexedDB.open('hagaki-atena',1);o.onupgradeneeded=()=>o.result.createObjectStore('kv');
+  o.onsuccess=()=>{try{const tx=o.result.transaction('kv',mode),q=fn(tx.objectStore('kv'));tx.oncomplete=()=>res(q&&q.result);tx.onerror=()=>res(null)}catch(e){res(null)}};o.onerror=()=>res(null)}catch(e){res(null)}});
+const keepHandle=h=>idb('readwrite',s=>s.put(h,'fh'));
+function fstat(){const el=$('#fstat');
+  if(!FS){el.textContent=!fi.name?'名簿ファイル：まだ保存していません':`名簿ファイル：${fi.name}${fi.dirty?`（未保存の変更あり。${/Mac|iPhone|iPad/.test(navigator.platform)?'⌘S':'Ctrl+S'} で保存）`:'（保存済み）'}`;el.style.color=fi.dirty?'var(--shu)':'';return}
+  el.style.color=dirty?'var(--shu)':'';
+  if(!fh)el.textContent='名簿ファイル：まだ保存していません';
+  else el.textContent=`名簿ファイル：${fh.name}${dirty?'（未保存の変更あり）':'（保存済み・自動上書き）'}`}
+async function perm(h,ask){const o={mode:'readwrite'};try{if(await h.queryPermission(o)==='granted')return true;return ask&&await h.requestPermission(o)==='granted'}catch(e){return false}}
+async function writeFile(ask){
+  if(!fh||!await perm(fh,ask)){fstat();return false}
+  try{const w=await fh.createWritable();await w.write(toCSV());await w.close();dirty=false;fstat();return true}
+  catch(e){toast('名簿ファイルに保存できませんでした');return false}
+}
+function autoSave(){if(!FS){if(fi.name&&!fi.dirty){fi.dirty=true;keepFi();fstat()}return}if(!fh)return;dirty=true;fstat();clearTimeout(wt);wt=setTimeout(()=>writeFile(false),1200)}
+async function pickSave(){
+  try{const h=await window.showSaveFilePicker({suggestedName:'住所録.csv',types:PT});fh=h;keepHandle(h);
+    if(await writeFile(true))toast(`「${h.name}」に保存しました。これからは自動で上書きされます`)}
+  catch(e){if(e.name!=='AbortError')toast('保存できませんでした')}
+}
+$('#bSave').onclick=async()=>{
+  if(!FS){const n=fi.name||'住所録.csv';download(n,toCSV());fi={name:n,dirty:false};keepFi();fstat();
+    return toast(`「${n}」を保存しました。保存場所を毎回選ぶには、Safari の「設定」→「一般」→「ファイルのダウンロード場所」を「毎回確認」にしてください`)}
+  if(fh){if(await writeFile(true))toast(`「${fh.name}」に上書き保存しました`)}else pickSave();
+};
+$('#bSaveAs').onclick=()=>FS?pickSave():$('#bSave').click();
+function replaceWith(list,name){
+  const old=st.list;st.list=list;cur=list[0]?.id||null;save();all();
+  toast(`「${name}」を開きました（${list.length}件）`,'元に戻す',()=>{st.list=old;cur=old[0]?.id||null;save();all()});
+}
+$('#bOpen').onclick=async()=>{
+  if(!FS)return $('#fOpen').click();
+  try{const[h]=await window.showOpenFilePicker({types:PT});
+    const r=fromCSV(await fileText(await h.getFile()));if(typeof r==='string')return toast(r);
+    fh=h;keepHandle(h);dirty=false;replaceWith(r,h.name);fstat()}
+  catch(e){if(e.name!=='AbortError')toast('開けませんでした')}
+};
+$('#fOpen').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  const r=fromCSV(await fileText(f));if(typeof r==='string')return toast(r);replaceWith(r,f.name);fi={name:f.name,dirty:false};keepFi();fstat()};
+document.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&!e.shiftKey&&!e.altKey&&e.key.toLowerCase()==='s'){e.preventDefault();$('#bSave').click()}});
+window.addEventListener('beforeunload',e=>{if((!FS&&fi.dirty)||(FS&&fh&&dirty)){e.preventDefault();e.returnValue=''}});
+if(FS)idb('readonly',s=>s.get('fh')).then(h=>{if(h&&h.kind==='file'){fh=h;fstat()}});
+fstat();
+
+/* ---------- お知らせ ---------- */
+let tt;
+function toast(msg,act,fn){const t=$('#toast'),b=$('#tAct');$('#tMsg').textContent=msg;b.hidden=!act;if(act){b.textContent=act;b.onclick=()=>{fn();t.classList.remove('on')}}t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),act?7000:3500)}
+
+window.addEventListener('resize',fit);
+if('serviceWorker'in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+all();
+}
+</script>
+</body>
+</html>
